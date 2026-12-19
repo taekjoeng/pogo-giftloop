@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">포고 선물교환</string>
+    <string name="creator">만든 사람 · 남양주방 TaekJeong00</string>
+    <string name="disclosure">포켓몬 GO가 앞에 있는지 확인하고, 사용자가 등록·확인·시작을 누르면 화면을 캡처해 버튼을 인식합니다. 시작 후 선물 열기와 보내기를 위해 터치와 넘기기를 수행합니다. 기기에는 버튼의 작은 이미지와 위치, 설정, 최근 실행 결과만 저장합니다. 다른 앱으로 이동하면 멈춥니다. 게임 약관 위반으로 계정이 제재될 수 있습니다.</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F3F6F4</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#006C55</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#F3F6F4</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
