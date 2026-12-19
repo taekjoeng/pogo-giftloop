@@ -2,11 +2,15 @@
 
 만든 사람 · 남양주방 TaekJeong00
 
+**[Android APK 바로 다운로드](https://github.com/taekjoeng/pogo-giftloop/releases/download/v0.6.0/GiftLoop-0.6.0.apk)**　·　[배포 페이지](https://github.com/taekjoeng/pogo-giftloop/releases/tag/v0.6.0)　·　[VirusTotal 검사 결과](https://www.virustotal.com/gui/file/6d4da0ab55a4918075f17f2c9da4fb14aafb0505abe6277ce2b89745b7af2a00)
+
 포켓몬 GO 프렌드 목록에서 **시작**을 한 번 누르면 우정도가 낮은 친구부터 선물을 열고, 설정한 순서대로 선물을 보냅니다. 설치 후에는 PC에 연결할 필요가 없습니다. 개인이 개발한 비공식 Android 앱입니다.
 
 **사용 전 확인하세요.** 게임 자동 조작은 [이용약관 제3.1조와 제6조](https://explore.scopely.com/terms?hl=ko)에 따라 계정 제재로 이어질 수 있습니다. 앱은 목록 맨 위의 일반 선물을 보냅니다. [선물 도움말](https://scopelyexplore.helpshift.com/hc/ko/5-pokemon-go/faq/1139-sending-receiving-gifts/)에 안내된 대로 엽서에 방문 장소가 표시되므로 보관할 엽서는 미리 저장하세요.
 
 ## 다운로드와 파일 확인
+
+공개 시점에 VirusTotal에서 **0/64**로 표시됐습니다. 별도로 8개 엔진은 이 파일 형식을 처리하지 못했습니다. 검사 결과는 바뀔 수 있으며 안전을 보장하지 않습니다.
 
 이 저장소의 **Releases → 포고 선물교환 0.6.0 → Assets**에서 `GiftLoop-0.6.0.apk`를 받으세요. `Source code`는 개발용 소스입니다. APK는 다른 사람이 다시 올린 파일을 피하고 [Play 프로텍트](https://support.google.com/googleplay/answer/2812853?hl=ko)를 켜 둔 상태로 검사하세요. 경고가 뜨거나 파일 정보가 다르면 설치를 중단하세요.
 
