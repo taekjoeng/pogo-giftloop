@@ -54,6 +54,21 @@ public final class RowsTest {
         return choice;
     }
 
+    private static void scaledRows(int[] ref,int w,int h) {
+        int[] frame=new int[w*h];
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+            frame[y*w+x]=ref[(y*W/w)*W+x*W/w];
+        List<long[]> seen=new ArrayList<>();
+        Candidate first=Candidate.choose(frame,w,h,true,seen);
+        check(first!=null && Math.abs(first.y-743*w/W)<=3,w+" scaled gift");
+        check(FriendRows.alreadySent(frame,w,h,first.y),w+" scaled sent arrow");
+        Candidate second=Candidate.choose(frame,w,h,false,seen);
+        check(second!=null && Math.abs(second.y-1088*w/W)<=3,w+" scaled unsent");
+        seen.add(first.mark);
+        Candidate next=Candidate.choose(frame,w,h,true,seen);
+        check(next!=null && next.y==second.y,w+" scaled duplicate");
+    }
+
     public static void main(String[] args) {
         int[] a = new int[W * H];
         List<long[]> seen = new ArrayList<>();
@@ -90,6 +105,9 @@ public final class RowsTest {
         gift(a, 1778);
         check(Inbox.giftY(a, W, H) == topGift, "first gift remains stable");
         check(Inbox.giftCenters(a, W, H).length == 4, "one center per gift");
+        scaledRows(a,720,1280);
+        scaledRows(a,1080,2340);
+        scaledRows(a,1440,3120);
         seen.add(expect(a, true, seen, 1088).mark);
         // A duplicate on the third row must not obscure the fourth.
         seen.add(expect(a, true, seen, 1778).mark);
@@ -123,6 +141,17 @@ public final class RowsTest {
         gift(a, 1433);
         name(a, 1433, 2);
         expect(a, true, seen, 1433);
+        Arrays.fill(a,WHITE);
+        for(int y=594;y<H;y+=345)divider(a,y);
+        // The single-line name is 45 reference pixels below a two-line name.
+        name(a,743+45,0);
+        name(a,1088+45,1);
+        gift(a,743);
+        gift(a,1088);
+        badge(a,743,true);
+        scaledRows(a,720,1560);
+        scaledRows(a,1080,2340);
+        scaledRows(a,1440,3120);
         System.out.println("RowsTest OK");
     }
 }

@@ -3,8 +3,7 @@ package kr.local.giftloop;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.util.EnumMap;
-import java.util.EnumSet;
-import java.util.Map;
+import kr.local.giftloop.ScreenFit.Pin;
 import java.util.Properties;
 import java.io.*;
 import static kr.local.giftloop.Flow.Mark.*;
@@ -20,77 +19,54 @@ final class Setup {
         PROFILE_ALT, ACTIVE_ALT, STICKER, DRAWER, CATEGORY, POKEMON, APPLIED
     };
     static final int VISITS = 5, OPENS = 5, SENDS = 5;
-    static final class Pin {
-        final int x,y,w,h;
-        final Patch patch;
-        Pin(int x, int y, int w, int h, Patch patch) {
-            this.x=x; this.y=y; this.w=w; this.h=h; this.patch=patch;
-        }
-        String pack() {
-            return x+","+y+","+w+","+h+","+(patch==null?"":patch.encode());
-        }
-        static Pin unpack(String s) {
-            String[] a = s.split(",", -1);
-            return new Pin(Integer.parseInt(a[0]),Integer.parseInt(a[1]),
-                    Integer.parseInt(a[2]),Integer.parseInt(a[3]),
-                    a[4].isEmpty()?null:Patch.decode(a[4]));
-        }
-    }
     final SharedPreferences prefs, refs;
-    final EnumMap<Mark, Pin> pins=new EnumMap<>(Mark.class);
+    final ScreenFit fit;
+    final EnumMap<Mark, Pin> pins;
     int width, height, visits, opens, sends;
     boolean available, stickers, scan, quick, daily, allStock, allowFull;
 
     Setup(Context context) {
         prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
-        refs=context.getSharedPreferences("targets",Context.MODE_PRIVATE);
-        installDefaults(context);
-        if("482,738,25,24,".equals(refs.getString("FIRST","")) && refs.getInt("width",0)==1080)
+        android.graphics.Rect bounds=context.getSystemService(android.view.WindowManager.class)
+                .getMaximumWindowMetrics().getBounds();
+        width=Math.min(bounds.width(),bounds.height());
+        height=Math.max(bounds.width(),bounds.height());
+        fit=new ScreenFit(width,height);
+        // Keep the old native registrations. Each new display size gets its own overrides.
+        SharedPreferences legacy=context.getSharedPreferences("targets",Context.MODE_PRIVATE);
+        refs=(legacy.getInt("width",0)==width && legacy.getInt("height",0)==height
+              || legacy.getInt("width",0)==0 && legacy.getBoolean("seed1",false) && fit.reference())
+                ?legacy:context.getSharedPreferences("targets_"+width+"x"+height,Context.MODE_PRIVATE);
+        if("482,738,25,24,".equals(refs.getString("FIRST","")) && width==1080)
             refs.edit().putString("FIRST","162,743,25,24,").apply();
+        Properties defaults=new Properties();
+        if(!refs.getBoolean("seed1",false)) {
+            try(InputStream data=context.getAssets().open("buttons.txt")) {
+                defaults.load(data);
+            } catch(IOException|IllegalArgumentException missing) {defaults.clear();}
+        }
+        fit.load(defaults,refs.getAll(),ORDER);
+        pins=fit.pins;
         visits=prefs.getInt("visits",VISITS);
         opens=prefs.getInt("opens",OPENS);
         sends=prefs.getInt("sends",SENDS);
         daily=prefs.getBoolean("daily",true);
         allStock=prefs.getBoolean("allStock",true);
         allowFull=prefs.getBoolean("allowFull",false);
-        width=refs.getInt("width",0);
-        height=refs.getInt("height",0);
-        for (Mark key : ORDER) {
-            String value=refs.getString(key.name(),null);
-            if (value==null) continue;
-            try {
-                Pin p=Pin.unpack(value);
-                if (p.x>0 && p.x<width && p.y>0 && p.y<height && p.w>=8 && p.h>=8 &&
-                        p.w<=width && p.h<=height && (p.patch!=null)==sample(key)) pins.put(key,p);
-            } catch (RuntimeException ignored) { /* force explicit re-registration */ }
-        }
         available=prefs.getBoolean("available",true) && pins.containsKey(AVAILABLE) && pins.containsKey(BY_AVAILABLE);
         stickers=prefs.getBoolean("stickers",false);
-        scan=pins.containsKey(HEADER) && width==1080 && height==2400;
+        scan=pins.containsKey(HEADER) && fit.phone;
         quick=prefs.getBoolean("quick",true);
     }
-    private void installDefaults(Context context) {
-        if(refs.getBoolean("seed1",false)) return;
-        try(InputStream data=context.getAssets().open("buttons.txt")) {
-            Properties props=new Properties();props.load(data);
-            int w=Integer.parseInt(props.getProperty("width")),h=Integer.parseInt(props.getProperty("height"));
-            android.graphics.Rect size=context.getSystemService(android.view.WindowManager.class)
-                    .getMaximumWindowMetrics().getBounds();
-            if(Math.min(size.width(),size.height())!=w || Math.max(size.height(),size.width())!=h) return;
-            SharedPreferences.Editor e=refs.edit().putInt("width",w).putInt("height",h);
-            if(refs.getInt("width",w)!=w || refs.getInt("height",h)!=h) return;
-            for(Mark m:ORDER) {
-                String raw=props.getProperty(m.name());
-                if(raw!=null && !refs.contains(m.name())) e.putString(m.name(),Pin.unpack(raw).pack());
-            }
-            e.putBoolean("seed1",true).apply();
-        } catch(IOException|RuntimeException noDefaults) { /* manual registration remains available */ }
+    String fitLabel() {
+        String mode=fit.automatic()?"자동 보정":pins.isEmpty()?"직접 등록 필요":fit.reference()?"기본 해상도":"직접 등록";
+        return mode+"  ·  "+width+" × "+height;
     }
     static boolean game(CharSequence pkg) {
         return pkg!=null && (PLAY.contentEquals(pkg) || GALAXY.contentEquals(pkg));
     }
     static boolean sample(Mark m) {
-        return m!=FIRST && m!=CLOSE && m!=DISMISS && m!=PICK && m!=IDENTITY;
+        return ScreenFit.sample(m);
     }
     boolean willOpen() {return daily || opens>0;}
     boolean willSend() {return allStock || sends>0;}
@@ -115,21 +91,11 @@ final class Setup {
         for(Mark m:ORDER) if(required(m)) { total++; if(pins.containsKey(m)) done++; }
         return done+" / "+total;
     }
-    boolean compatible(int w,int h) {return pins.isEmpty() || (width==w && height==h);}
+    boolean compatible(int w,int h) {return width==w && height==h;}
     void save(Mark m, Pin p, int w, int h) {
         pins.put(m,p);
         width=w; height=h;
         refs.edit().putInt("width",w).putInt("height",h).putString(m.name(),p.pack()).apply();
-    }
-    EnumSet<Mark> recognize(int[] pixels) {
-        EnumSet<Mark> seen=EnumSet.noneOf(Mark.class);
-        for(Map.Entry<Mark,Pin> e:pins.entrySet()) {
-            Patch p=e.getValue().patch;
-            if(p!=null && p.matches(pixels,width,height)) seen.add(e.getKey());
-        }
-        if(seen.contains(PROFILE_ALT)) seen.add(PROFILE);
-        if(seen.contains(ACTIVE_ALT)) seen.add(ACTIVE);
-        return seen;
     }
     static String label(Mark m) {
         switch(m) {

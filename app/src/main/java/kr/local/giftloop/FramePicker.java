@@ -53,16 +53,16 @@ final class FramePicker extends LinearLayout {
             } catch(IllegalArgumentException e) {
                 info.setText("무늬가 부족해요. 글자 또는 아이콘과 배경을 함께 선택하세요.");return;
             }
-            for(java.util.Map.Entry<Mark,Setup.Pin> entry:setup.pins.entrySet()) {
+            for(java.util.Map.Entry<Mark,ScreenFit.Pin> entry:setup.pins.entrySet()) {
                 Mark m=entry.getKey();
                 if((key==Mark.AZ && m==Mark.LOW || key==Mark.LOW && m==Mark.AZ ||
                         key==Mark.OPEN && m==Mark.SEND || key==Mark.SEND && m==Mark.OPEN)
-                        && entry.getValue().patch.matches(pixels,width,height)) {
+                        && setup.fit.match(m,pixels)!=null) {
                     info.setText(Setup.label(m)+" 표시와 구분할 수 없어요. 다른 화면을 사용하세요.");return;
                 }
             }
         }
-        setup.save(key,new Setup.Pin(r.centerX(),r.centerY(),r.width(),r.height(),sample),width,height);
+        setup.save(key,new ScreenFit.Pin(r.centerX(),r.centerY(),r.width(),r.height(),sample),width,height);
         Toast.makeText(getContext(),Setup.label(key)+" 저장됨  ·  "+setup.progress(),Toast.LENGTH_SHORT).show();
         close.run();
     }

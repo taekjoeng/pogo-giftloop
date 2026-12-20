@@ -80,13 +80,20 @@ try {
         Copy-Item -LiteralPath "$PSScriptRoot\tests" -Destination 'tests' -Recurse
         $src = 'main\java\kr\local\giftloop'
         Invoke-BuildTool "$bin\javac.exe" '-J-Dfile.encoding=UTF-8' --release 8 -encoding UTF-8 -d checks `
-            "$src\Flow.java" "$src\Patch.java" "$src\Fingerprint.java" "$src\Inbox.java" "$src\StickerFlow.java" "$src\StickerStock.java" `
+            "$src\Flow.java" "$src\Patch.java" "$src\ScreenFit.java" tests\FitReplay.java tests\ScreenFitTest.java `
+            tests\ScaledPatchTest.java tests\ScaledStockTest.java tests\ScaledNoticeTest.java `
+            "$src\Fingerprint.java" "$src\Inbox.java" "$src\StickerFlow.java" "$src\StickerStock.java" `
             "$src\FriendRows.java" "$src\Candidate.java" tests\RowsTest.java `
             "$src\GiftStock.java" "$src\Notice.java" tests\GiftStockTest.java tests\NoticeTest.java `
+            "$src\TimingLog.java" tests\TimingLogTest.java tests\MotionProbe.java `
+            "$src\SpeedNotice.java" tests\SpeedNoticeTest.java `
             "$src\QuickClose.java" tests\QuickCloseTest.java tests\DeviceReplay.java tests\FlowTest.java tests\PatchTest.java tests\SessionTest.java tests\Prepare.java tests\StickerFlowTest.java tests\StickerStockTest.java
-        foreach ($suite in 'FlowTest','PatchTest','SessionTest','StickerFlowTest','StickerStockTest','QuickCloseTest','RowsTest','GiftStockTest','NoticeTest') {
+        foreach ($suite in 'FlowTest','PatchTest','SessionTest','StickerFlowTest','StickerStockTest','QuickCloseTest','TimingLogTest','SpeedNoticeTest','RowsTest','GiftStockTest','NoticeTest','ScaledStockTest','ScaledNoticeTest') {
             Invoke-BuildTool "$bin\java.exe" '-Dfile.encoding=UTF-8' -ea -cp checks "kr.local.giftloop.$suite"
         }
+        $samplePath = Join-Path $PSScriptRoot 'profiles\ko-1080x2400.txt'
+        Invoke-BuildTool "$bin\java.exe" '-Dfile.encoding=UTF-8' -ea -cp checks kr.local.giftloop.ScaledPatchTest $samplePath
+        Invoke-BuildTool "$bin\java.exe" '-Dfile.encoding=UTF-8' -ea -cp checks kr.local.giftloop.ScreenFitTest $samplePath
     }
 
     [xml]$manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath 'main\AndroidManifest.xml'

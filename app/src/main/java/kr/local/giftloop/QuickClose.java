@@ -5,7 +5,7 @@ final class QuickClose {
     static final long LAST_CHECK=2100, MAX_AGE=2700;
     final int count,x,y,span;
     final boolean animation;
-    private QuickClose(int count,int x,int y,int span,boolean animation) {
+    QuickClose(int count,int x,int y,int span,boolean animation) {
         this.count=count;this.x=x;this.y=y;this.span=span;this.animation=animation;
     }
     static QuickClose sample(int[] a,int w,int h,int closeX,int closeY) {
@@ -32,7 +32,9 @@ final class QuickClose {
             if(cx<0 || cx>=w || cy<0 || cy>=h) return null;
             int c=a[cy*w+cx];
             if(mint(c)) mint++;
-            if(mint(a[(h*(2058+j)/2400)*w+w*(540+i)/1080])) lower++;
+            // The confirmation button is bottom anchored, independently of the ribbon.
+            int buttonY=h-((342-j)*w+540)/1080;
+            if(mint(a[buttonY*w+w*(540+i)/1080])) lower++;
         }
         for(int i=240;i<=1150;i+=130) for(int x:new int[]{30,1050}) {
             int c=a[(h*i/2400)*w+w*x/1080],r=c>>>16&255,g=c>>>8&255,b=c&255;
@@ -45,26 +47,49 @@ final class QuickClose {
         int r=c>>>16&255,g=c>>>8&255,b=c&255;
         return r>122 && g>211 && b>169 && g-r>9 && g-b>5;
     }
-    boolean moved(QuickClose now) {
-        if(now==null || !now.animation || count<110) return false;
-        return now.count<count*0.68 || now.count>count*1.25
-             || Math.abs(now.span-span)>40 || Math.abs(now.y-y)>28 || Math.abs(now.x-x)>28;
+    private boolean visible(QuickClose now) {
+        return now!=null && now.animation && count>=110 && span>=100 &&
+                now.count>=Math.max(80,count/4) && now.span>=span/2 && Math.abs(now.x-540)<=92;
+    }
+    int openDelay(QuickClose now) {
+        if(!visible(now))return -1;
+        // On the Note20 the button fades, then the ribbon drops about
+        // 100 ms later. A snapshot of the initial lift is still too early.
+        if(now.y<y-35 && now.span>=span)return 95;
+        if(now.count>count*1.25 && Math.abs(now.y-y)<50)return 60;
+        if(now.y>y+28 || now.count<count*0.68)return 0;
+        if(now.span>span+40 || (now.x<x-20 && now.span>=span))return 30;
+        return -1;
     }
     /** Watch the vertical direction, independent of scale and horizontal sway.
      * y increases downwards. A turn can begin above the original resting point. */
     static final class Descent {
         private int highest,previous;
-        private final int reference;
+        private final QuickClose start;
         Descent(QuickClose start) {
             highest=previous=start.y;
-            reference=start.count;
+            this.start=start;
         }
-        boolean observe(QuickClose now) {
-            if(now==null || reference<110 || now.count<Math.max(80,reference/6)) return false;
+        // Delay from frame capture, in ms. Negative means keep observing. The first
+        // expansion also moves down. Aim past the rebound, before the rightward exit.
+        int delay(QuickClose now) {
+            if(!start.visible(now) || now.x>585 || now.span<start.span*0.90)return -1;
             int dy=now.y-previous;
             highest=Math.min(highest,now.y);
             previous=now.y;
-            return now.animation && dy>=7 && now.y-highest>=10;
+            int drop=now.y-start.y;
+            if(now.span>=start.span*1.16 && now.span<=start.span*1.48 &&
+                    now.count>=start.count*1.08 && now.count<=start.count*1.7) {
+                // Two S22 traces. The ribbon is widest and most saturated
+                // during the first bounce. Its centroid alone is ambiguous.
+                if(drop< -12 || drop>112)return -1;
+                if(drop<42)return 360;
+                if(now.count>start.count*1.42)return 290;
+                if(now.count>start.count*1.34 && drop<70)return 200;
+                return Math.max(0,(88-drop)*5);
+            }
+            // For other layouts require an observed rise followed by descent.
+            return highest<=start.y-10 && dy>=7 && now.y-highest>=10 ? 0 : -1;
         }
     }
     static boolean permitted(Flow.Mark mark,long elapsed,int x,int y,int width,int height) {

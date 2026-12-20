@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.*;
 import android.hardware.HardwareBuffer;
 import android.os.*;
@@ -14,15 +15,19 @@ import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import kr.local.giftloop.Flow.Mark;
+import kr.local.giftloop.ScreenFit.Pin;
+import kr.local.giftloop.ScreenFit.Hits;
 import kr.local.giftloop.Flow.Action;
 import static kr.local.giftloop.Ui.*;
 
 /** Foreground-only, manually started sessions. No login, network, or background game control. */
 public final class GiftService extends AccessibilityService {
+    static final String SHOW_OVERLAY="showOverlay";
     static volatile boolean connected;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private WindowManager wm;
+    private SharedPreferences settings;
     private Ui u;
     private View overlay;
     private TextView status;
@@ -34,7 +39,10 @@ public final class GiftService extends AccessibilityService {
     private boolean showing, full;
     private int generation, dragX, dragY;
     private long waitSince, started, lastShot;
+    private long speedSince=-1;
+    private static final long SPEED_WAIT=120000;
     private EnumSet<Mark> previous;
+    private Hits positions;
     private long[] lastIdentity;
     private boolean scanning;
     private long lastPage, previousPage;
@@ -48,6 +56,7 @@ public final class GiftService extends AccessibilityService {
     private long actionAt,openMillis,sendMillis;
     private long openTap,sendTap;
     private QuickClose beforeAction;
+    private TimingLog timings;
     private final ArrayList<long[]> names=new ArrayList<>();
     private final ArrayList<long[]> rowsTried=new ArrayList<>();
     private int[] pixels;
@@ -57,6 +66,7 @@ public final class GiftService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         wm=getSystemService(WindowManager.class); u=new Ui(this);
+        settings=getSharedPreferences("settings",MODE_PRIVATE);
         connected=true; ui.removeCallbacks(watch);ui.post(watch);
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
@@ -92,14 +102,17 @@ public final class GiftService extends AccessibilityService {
     private final Runnable watch=new Runnable() {
         @Override public void run() {
             if(!connected) return;
-            String pkg=foreground();
+            // While hidden, skip checking the active window. Keep stop available during a run.
+            String pkg=(run!=null || settings.getBoolean(SHOW_OVERLAY,true))?foreground():null;
             if(showing && !attachedPackage.equals(pkg)) leave();
             if(!showing && pkg!=null) {
                 attachedPackage=pkg; showing=true;
                 setup=new Setup(GiftService.this);toolbar();
             }
-            if(run!=null && SystemClock.uptimeMillis()-waitSince>MAX_WAIT) {
-                finishRun("화면 확인 시간 초과 · "+run.status());
+            if(run!=null) {
+                long now=SystemClock.uptimeMillis();
+                if(speedSince>=0 && now-speedSince>SPEED_WAIT) finishRun("이동속도 안내가 계속되어 중지했어요");
+                else if(speedSince<0 && now-waitSince>MAX_WAIT) finishRun("화면 확인 시간 초과 · "+run.status());
             }
             ui.removeCallbacks(this); ui.postDelayed(this,run==null?650:300);
         }
@@ -134,6 +147,7 @@ public final class GiftService extends AccessibilityService {
     }
     private void toolbar() {
         remove(); if(!showing) return;
+        if(run==null && !settings.getBoolean(SHOW_OVERLAY,true)) {leave();return;}
         setup=new Setup(this);
         LinearLayout bar=u.row();u.pad(bar,4,4);bar.setBackground(u.shape(0xfa103f37,18));
         TextView handle=u.text("⠿",20,MINT,true);u.pad(handle,7,7);
@@ -158,6 +172,15 @@ public final class GiftService extends AccessibilityService {
             bar.addView(control("등록",PINE,WHITE,v->library()));
             bar.addView(control("확인",PINE,MINT,v->preview(null)));
             u.item(bar,control("시작",GOLD,INK,v->startRun()),3,0);
+            TextView hide=u.button("×",PINE,WHITE,v->{
+                if(run!=null || overlay!=bar) return;
+                settings.edit().putBoolean(SHOW_OVERLAY,false).apply();
+                leave();
+                note("포고 선물교환에서 ‘게임 위에 버튼 표시’를 켜면 다시 보여요.");
+            });
+            hide.setContentDescription("게임 위 버튼 숨기기");
+            hide.setTextSize(22);hide.setMinWidth(u.dp(48));
+            u.item(bar,hide,8,0);
         } else {
             status=u.text("",12,WHITE,true);
             status.setMaxWidth(u.dp(93));status.setMaxLines(3);updateStatus();
@@ -166,12 +189,27 @@ public final class GiftService extends AccessibilityService {
         }
         if(run!=null && setup.scan) {
             bar.measure(View.MeasureSpec.UNSPECIFIED,View.MeasureSpec.UNSPECIFIED);
-            dragX=Math.max(0,setup.width-bar.getMeasuredWidth());dragY=run.opening()?475:800;
+            dragX=Math.max(0,setup.width-bar.getMeasuredWidth());dragY=setup.fit.px(run.opening()?475:800);
         }
         mount(bar,false);
     }
     private void updateStatus() {
+        if(status!=null && run!=null && speedSince>=0) {
+            status.setText("이동속도 안내\n직접 확인 대기");return;
+        }
         if(status!=null && run!=null) status.setText((sticker!=null?"스티커 확인":scanning?(run.opening()?"받은 선물 찾기":"보낼 친구 찾기"):run.status())+"\n열기 "+run.opened()+"  보냄 "+run.sent());
+    }
+    // Never acknowledge a driver declaration. No stored target or fast-close
+    // callback should survive this interruption.
+    private void waitForSpeedNotice(int token) {
+        if(token!=generation || run==null)return;
+        if(speedSince<0) {
+            speedSince=SystemClock.uptimeMillis();
+            previous=null;positions=null;lastIdentity=null;beforeAction=null;previousPage=0;
+            timings.discard();
+            updateStatus();
+        }
+        schedule(token,1000);
     }
     private void library(){
         remove();setup=new Setup(this);
@@ -180,7 +218,7 @@ public final class GiftService extends AccessibilityService {
         u.item(title,u.text("버튼 등록   "+setup.progress(),19,INK,true),0,1);
         title.addView(control("닫기",MINT,GREEN,v->toolbar()));
         u.line(l,title,0);
-        u.line(l,u.text("게임 화면을 미리 열어 둔 뒤, 보이는 항목을 골라 위치를 지정하세요. ✓도 다시 등록할 수 있어요.",14,SUB,false),9);
+        u.line(l,u.text(setup.fitLabel()+"\n이미 표시된 항목은 등록하지 않아도 돼요. 잘못 잡힌 위치만 다시 지정하세요.",14,SUB,false),9);
         ScrollView sc=new ScrollView(this);
         LinearLayout items=u.column(0,0,0);sc.addView(items);
         for(Mark m:Setup.ORDER) {
@@ -188,7 +226,7 @@ public final class GiftService extends AccessibilityService {
             TextView b=u.button(label,WHITE,setup.pins.containsKey(m)?GREEN:INK,v->preview(m));
             b.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
             b.setOnLongClickListener(v->{
-                setup.refs.edit().remove(m.name()).apply();library();return true;
+                setup.refs.edit().putString(m.name(),"").apply();library();return true;
             });
             u.line(items,b,7);
         }
@@ -204,7 +242,7 @@ public final class GiftService extends AccessibilityService {
         ui.postDelayed(()->shot(token,bitmap->{
             int w=bitmap.getWidth(),h=bitmap.getHeight();
             if(!setup.compatible(w,h)) {
-                bitmap.recycle();error("해상도가 달라요. 앱에서 등록을 초기화하세요.");return;
+                bitmap.recycle();error("세로 전체 화면에서 다시 확인해 주세요.");return;
             }
             if(mark==null) {
                 if(setup.pins.isEmpty()) {bitmap.recycle();error("먼저 버튼을 등록하세요.");return;}
@@ -257,11 +295,11 @@ public final class GiftService extends AccessibilityService {
         run=new Flow(setup.visits,setup.opens,setup.sends,setup.available,setup.daily,setup.allStock,setup.allowFull);
         transientNotice=null;
         int token=++generation;
-        previous=null;names.clear();rowsTried.clear();
+        previous=null;positions=null;names.clear();rowsTried.clear();
         scanning=false;lastPage=previousPage=0;pages=repeats=attachedCount=0;
         sticker=null;lastIdentity=null;pendingSticker=false;fastOpen=fastSend=0;
         actionAt=openMillis=sendMillis=openTap=sendTap=0;
-        beforeAction=null;
+        beforeAction=null;timings=new TimingLog();speedSince=-1;
         started=waitSince=SystemClock.uptimeMillis();
         toolbar();
         schedule(token,900);
@@ -270,7 +308,7 @@ public final class GiftService extends AccessibilityService {
         if(run==null) return;
         String result=why+(run.notice().isEmpty()?"":"\n"+run.notice())
             +"\n열기 "+run.opened()+"개   ·   보내기 "+run.sent()+"개   ·   스티커 "+attachedCount+"개";
-        if(setup.quick) result+="\n빠른 닫기  ·  열기 "+fastOpen+"회   보내기 "+fastSend+"회";
+        if(setup.quick) result+="\n닫기 시도  ·  열기 "+fastOpen+"회   보내기 "+fastSend+"회";
         if(fastOpen+fastSend>0) {
             result+="\n닫기까지 평균";
             if(fastOpen>0)result+="   열기 "+(openTap/fastOpen)+" ms";
@@ -281,8 +319,9 @@ public final class GiftService extends AccessibilityService {
             if(run.opened()>0) result+=String.format(Locale.KOREA,"  열기 %.1f초",openMillis/(1000.0*run.opened()));
             if(run.sent()>0) result+=String.format(Locale.KOREA,"  보내기 %.1f초",sendMillis/(1000.0*run.sent()));
         }
-        setup.prefs.edit().putString("last",result).apply();
-        generation++;run=null;previous=null;names.clear();rowsTried.clear();pixels=null;lastIdentity=null;
+        setup.prefs.edit().putString("last",result).putString("timings",timings.report()).apply();
+        timings=null;speedSince=-1;
+        generation++;run=null;previous=null;positions=null;names.clear();rowsTried.clear();pixels=null;lastIdentity=null;
         dragX=dragY=0;sticker=null;scanning=false;lastPage=previousPage=0;
         if(showing) {note(result);toolbar();}
     }
@@ -300,6 +339,7 @@ public final class GiftService extends AccessibilityService {
     }
     private void analyze(Bitmap bitmap,int token,boolean inspect) {
         Setup saved=setup;
+        long observed=SystemClock.uptimeMillis();
         boolean identity=!inspect && run.needsIdentity();
         boolean opening=!inspect && run.opening();
         boolean lookForNotice=inspect || (!scanning && sticker==null && run.maySeeNotice());
@@ -311,11 +351,26 @@ public final class GiftService extends AccessibilityService {
             try {
                 bitmap.getPixels(frame,0,saved.width,0,0,saved.width,saved.height);
                 bitmap.recycle();
-                EnumSet<Mark> seen=saved.recognize(frame);
-                int bag=seen.contains(Mark.BAG) && saved.scan?GiftStock.inspect(frame,saved.width,saved.height):-2;
+                if(SpeedNotice.visible(frame,saved.width,saved.height)) {
+                    Arrays.fill(frame,0);
+                    ui.post(()->{
+                        if(token!=generation)return;
+                        if(!safe()){leave();return;}
+                        if(inspect) {
+                            pixels=null;note("이동속도 안내는 안전한 곳에서 직접 확인해 주세요.");toolbar();
+                        } else waitForSpeedNotice(token);
+                    });
+                    return;
+                }
+                Hits hits=saved.fit.recognize(frame);
+                EnumSet<Mark> seen=hits.seen;
+                Pin title=hits.actual.get(Mark.BAG);
+                int bag=title==null || !saved.scan?-2:title.fitted
+                        ?GiftStock.inspect(frame,saved.width,saved.height,title.y)
+                        :GiftStock.inspect(frame,saved.width,saved.height);
                 if(bag==0) seen.add(Mark.EMPTY);
                 Notice notice=Notice.NONE;
-                if(lookForNotice && saved.width==1080 && saved.height==2400 &&
+                if(lookForNotice && saved.fit.phone &&
                         !seen.contains(Mark.HEADER) && !seen.contains(Mark.LIST) && !seen.contains(Mark.DRAWER)
                         && !seen.contains(Mark.SEND) && !seen.contains(Mark.BAG)) {
                     if(notices==null) notices=NoticeFont.create();
@@ -329,7 +384,7 @@ public final class GiftService extends AccessibilityService {
                     seen.remove(Mark.ACK);seen.remove(Mark.CONTINUE_FULL);
                 }
                 Notice detected=notice;
-                Setup.Pin id=saved.pins.get(Mark.IDENTITY);
+                Pin id=saved.pins.get(Mark.IDENTITY);
                 long[] signature=identity && Flow.plainProfile(seen)
                     ? Fingerprint.of(frame,saved.width,saved.height,id.x,id.y,id.w,id.h):null;
                 boolean list=saved.scan && (seen.contains(Mark.HEADER) || seen.contains(Mark.LIST)) &&
@@ -337,8 +392,8 @@ public final class GiftService extends AccessibilityService {
                 Candidate candidate=list ? Candidate.choose(frame,saved.width,saved.height,opening,attempted) : null;
                 long page=list?Inbox.page(frame,saved.width,saved.height):0;
                 int stock=seen.contains(Mark.POKEMON) && seen.contains(Mark.CATEGORY) && seen.contains(Mark.DRAWER)
-                          ?StickerStock.choose(frame,saved.width,saved.height):-2;
-                Setup.Pin close=saved.pins.get(Mark.DISMISS);
+                          ?stickerSlot(frame,saved,hits.actual.get(Mark.POKEMON)):-2;
+                Pin close=saved.pins.get(Mark.DISMISS);
                 QuickClose ribbon=(close!=null && saved.quick && (seen.contains(Mark.OPEN) || seen.contains(Mark.SEND)))
                         ?QuickClose.sample(frame,saved.width,saved.height,close.x,close.y):null;
                 Arrays.fill(frame,0);
@@ -349,12 +404,17 @@ public final class GiftService extends AccessibilityService {
                         pixels=null;
                         StringJoiner summary=new StringJoiner(" · ");
                         for(Mark m:seen) summary.add(Setup.label(m));
-                        note(seen.isEmpty()?"일치하는 표시가 없어요":"인식됨  "+summary.toString());
+                        note(saved.fitLabel()+"\n"+(seen.isEmpty()?"일치하는 표시가 없어요":"인식됨  "+summary));
                         toolbar();return;
                     }
                     if(run!=null) {
+                        if(speedSince>=0) {
+                            // process() requires two new matching observations before any action.
+                            speedSince=-1;waitSince=SystemClock.uptimeMillis();updateStatus();
+                        }
+                        if(Flow.plainProfile(seen))timings.profile(observed);
                         beforeAction=ribbon;
-                        process(token,seen,signature,candidate,page,stock,bag,detected);
+                        process(token,hits,signature,candidate,page,stock,bag,detected);
                     }
                 });
             } catch(RuntimeException e) {
@@ -364,17 +424,23 @@ public final class GiftService extends AccessibilityService {
             }
         });
     }
-    private void process(int token,EnumSet<Mark> seen,long[] signature,Candidate candidate,long page,int stock,int bag,Notice notice) {
+    private static int stickerSlot(int[] frame,Setup saved,Pin tab) {
+        if(tab.fitted)return StickerStock.choose(frame,saved.width,saved.height,tab.y);
+        return StickerStock.choose(frame,saved.width,saved.height);
+    }
+    private void process(int token,Hits hits,long[] signature,Candidate candidate,long page,int stock,int bag,Notice notice) {
+        EnumSet<Mark> seen=hits.seen;
         int avatarY=candidate==null?0:candidate.y;
         // Remember an auto-disappearing warning, never authorize taps from a stale frame.
         if(run.opening() && run.maySeeNotice() && !scanning) {
             if(seen.contains(Mark.DAILY) || seen.contains(Mark.LIMIT)) transientNotice=Mark.DAILY;
             else if(seen.contains(Mark.FULL) && !setup.allowFull) transientNotice=Mark.FULL;
         }
-        boolean stable=seen.equals(previous) && Math.abs(lastY-avatarY)<=5 && lastStock==stock &&
+        boolean stable=seen.equals(previous) && hits.samePositions(positions) && Math.abs(lastY-avatarY)<=5 && lastStock==stock &&
                 lastBag==bag && lastAckY==notice.ackY && lastContinueY==notice.continueY &&
                 (page==0 || previousPage==page) && ((signature==null && lastIdentity==null)
                 || (signature!=null && lastIdentity!=null && Fingerprint.similar(signature,lastIdentity)));
+        positions=hits;
         if(!stable) {
             previous=seen; previousPage=page;lastY=avatarY;lastStock=stock;lastIdentity=signature;
             lastBag=bag;lastAckY=notice.ackY;lastContinueY=notice.continueY;
@@ -407,7 +473,10 @@ public final class GiftService extends AccessibilityService {
             if(page==lastPage) repeats++;else repeats=0;
             if(repeats<2 && pages<175) {
                 pages++;lastPage=page;updateStatus();
-                perform(token,250,1880,250,980,820,980);return;
+                int x=setup.fit.px(250);
+                int bottom=setup.fit.fromBottom(520);
+                int top=Math.max(setup.fit.px(640),bottom-setup.fit.px(900));
+                perform(token,x,bottom,x,top,820,980);return;
             }
             scanning=false;
             if(!run.opening()) {finishRun("보낼 친구 확인 완료");return;}
@@ -426,6 +495,8 @@ public final class GiftService extends AccessibilityService {
         int sentBefore=run.sent(),openedBefore=run.opened();
         if(bag==-1 && !seen.contains(Mark.EMPTY)) {schedule(token,INTERVAL);return;}
         Action action=run.step(seen,repeated);
+        if(run.opened()>openedBefore || run.sent()>sentBefore)timings.confirm();
+        if(action==Action.ACK || action==Action.CONTINUE_FULL || phase!=run.opening())timings.discard();
         if(action==Action.PICK && bag==1)run.lastGift();
         if(run.opened()>openedBefore) openMillis+=SystemClock.uptimeMillis()-actionAt;
         if(run.sent()>sentBefore) {
@@ -435,8 +506,8 @@ public final class GiftService extends AccessibilityService {
         }
         if(phase!=run.opening()) {
             names.clear();rowsTried.clear();lastPage=0;pages=repeats=0;
-            if(setup.scan && overlay!=null && params.y==475){
-                params.y=dragY=800;
+            if(setup.scan && overlay!=null && params.y==setup.fit.px(475)){
+                params.y=dragY=setup.fit.px(800);
                 wm.updateViewLayout(overlay,params);
             }
         }
@@ -480,8 +551,11 @@ public final class GiftService extends AccessibilityService {
         switch(sticker.step(seen,stock)) {
             case ADD: hit(token,Mark.STICKER);break;
             case TAB: hit(token,Mark.CATEGORY);break;
-            case CHOOSE: tap(token,StickerStock.x(stock,setup.width),StickerStock.y(stock,setup.height));break;
-            case CLOSE: tap(token,setup.width/2,Math.round(setup.height*.949f));break;
+            case CHOOSE:
+                Pin tab=positions.actual.get(Mark.POKEMON);
+                int y=tab.fitted?StickerStock.y(stock,setup.width,setup.height,tab.y):StickerStock.y(stock,setup.height);
+                tap(token,StickerStock.x(stock,setup.width),y);break;
+            case CLOSE: tap(token,setup.width/2,setup.fit.fromBottom(122));break;
             case WAIT: schedule(token,INTERVAL);break;
             case READY:
                 pendingSticker=sticker.attached();sticker=null;updateStatus();hit(token,Mark.SEND);break;
@@ -489,13 +563,11 @@ public final class GiftService extends AccessibilityService {
         }
     }
     private void hit(int token,Mark target) {
-        Setup.Pin p=setup.pins.get(target);
+        Pin p=setup.fit.target(positions,target);
         if(p==null) {finishRun("등록 필요 · "+Setup.label(target));return;}
         if(target==Mark.OPEN || target==Mark.SEND) {
             actionAt=SystemClock.uptimeMillis();
-            if(setup.quick && beforeAction!=null && setup.pins.containsKey(Mark.DISMISS)) {
-                perform(token,p.x,p.y,p.x,p.y,85,1150,target);return;
-            }
+            perform(token,p.x,p.y,p.x,p.y,85,1150,target);return;
         }
         tap(token,p.x,p.y);
     }
@@ -506,45 +578,57 @@ public final class GiftService extends AccessibilityService {
         shot(token,bitmap->{
             int w=bitmap.getWidth(),h=bitmap.getHeight();
             if(!setup.compatible(w,h)) {bitmap.recycle();finishRun("화면 크기가 변경됐어요");return;}
-            Setup.Pin close=setup.pins.get(Mark.DISMISS);
+            Pin close=setup.pins.get(Mark.DISMISS);
             int[] a=pixels;
             QuickClose current;
             try {
                 bitmap.getPixels(a,0,w,0,0,w,h);
+                if(SpeedNotice.visible(a,w,h)) {waitForSpeedNotice(token);return;}
                 current=QuickClose.sample(a,w,h,close.x,close.y);
                 if(target==Mark.OPEN && notices!=null && Notice.banner(a,w,h)) {
                     Mark warning=notices.read(a,w,h).kind;
                     if(warning==Mark.DAILY || (warning==Mark.FULL && !setup.allowFull)) transientNotice=warning;
                 }
             } finally {bitmap.recycle();Arrays.fill(a,0);}
-            if(transientNotice!=null) {schedule(token,0);return;}
-            boolean trigger=target==Mark.SEND?descent.observe(current):original.moved(current);
-            if(!trigger) {
+            long observed=SystemClock.uptimeMillis();
+            timings.sample(observed,current);
+            if(transientNotice!=null) {timings.discard();schedule(token,0);return;}
+            if(observed-releasedAt>QuickClose.LAST_CHECK) {schedule(token,0);return;}
+            int lead=target==Mark.SEND?descent.delay(current):original.openDelay(current);
+            if(lead<0) {
                 ui.postDelayed(()->watchMotion(token,target,original,descent,releasedAt),60);return;
             }
+            long age=observed-lastShot;
             int extra=setup.prefs.getInt(target==Mark.OPEN?"delayOpen":"delayDrop",0);
+            long wait=Math.max(0,lead-age)+extra;
+            if(age>200 || wait+age>600) {schedule(token,0);return;}
             ui.postDelayed(()->{
                 if(token!=generation || run==null) return;
                 long elapsed=SystemClock.uptimeMillis()-releasedAt;
-                if(!QuickClose.permitted(target,elapsed,close.x,close.y,w,h)) {schedule(token,0);return;}
-                if(target==Mark.OPEN) {fastOpen++;openTap+=elapsed;} else {fastSend++;sendTap+=elapsed;}
-                perform(token,close.x,close.y,close.x,close.y,65,480);
-            },extra);
+                if(elapsed>observed-releasedAt+wait+120 ||
+                        !QuickClose.permitted(target,elapsed,close.x,close.y,w,h)) {schedule(token,0);return;}
+                if(perform(token,close.x,close.y,close.x,close.y,65,480,null)) {
+                    timings.tap(releasedAt+elapsed);
+                    if(target==Mark.OPEN) {fastOpen++;openTap+=elapsed;} else {fastSend++;sendTap+=elapsed;}
+                }
+            },wait);
         });
     }
     private void perform(int token,int x,int y,int endX,int endY,int duration,int delay) {
         perform(token,x,y,endX,endY,duration,delay,null);
     }
-    private void perform(int token,int x,int y,int endX,int endY,int duration,int delay,Mark quickAfter) {
-        if(token!=generation || run==null) return;
-        if(!safe()) {leave();return;}
+    private boolean perform(int token,int x,int y,int endX,int endY,int duration,int delay,Mark quickAfter) {
+        if(token!=generation || run==null || speedSince>=0) return false;
+        if(!safe()) {leave();return false;}
+        if(x<0 || x>=setup.width || y<0 || y>=setup.height || endX<0 || endX>=setup.width
+                || endY<0 || endY>=setup.height) {finishRun("화면 밖의 위치여서 중지했어요");return false;}
         waitSince=SystemClock.uptimeMillis();
         if(overlay!=null) {
             int[] pos=new int[2];overlay.getLocationOnScreen(pos);
             Rect control=new Rect(pos[0],pos[1],pos[0]+overlay.getWidth(),pos[1]+overlay.getHeight());
             if(control.intersects(Math.min(x,endX)-2,Math.min(y,endY)-2,
                     Math.max(x,endX)+2,Math.max(y,endY)+2)) {
-                finishRun("중지 버튼이 가린 위치를 확인해 주세요");return;
+                finishRun("중지 버튼이 가린 위치를 확인해 주세요");return false;
             }
         }
         Path path=new Path();path.moveTo(x,y);
@@ -557,16 +641,21 @@ public final class GiftService extends AccessibilityService {
                     if(token!=generation || run==null) return;
                     if(quickAfter==null) {schedule(token,delay);return;}
                     long releasedAt=SystemClock.uptimeMillis();
+                    timings.begin(quickAfter,releasedAt);
                     QuickClose sample=beforeAction;
+                    if(!setup.quick || sample==null || !setup.pins.containsKey(Mark.DISMISS)) {
+                        schedule(token,delay);return;
+                    }
                     QuickClose.Descent descent=new QuickClose.Descent(sample);
                     ui.postDelayed(()->watchMotion(token,quickAfter,sample,descent,releasedAt),
-                            quickAfter==Mark.SEND?240:340);
+                            quickAfter==Mark.SEND?240:420);
                 }
                 @Override public void onCancelled(GestureDescription event) {
                     if(token==generation) finishRun("터치가 취소됐어요");
                 }
             },ui);
             if(!accepted) finishRun("터치를 실행할 수 없어요");
-        } catch(RuntimeException e) {finishRun("터치 권한을 확인하세요");}
+            return accepted;
+        } catch(RuntimeException e) {finishRun("터치 권한을 확인하세요");return false;}
     }
 }

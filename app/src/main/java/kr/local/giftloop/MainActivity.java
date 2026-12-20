@@ -78,9 +78,16 @@ public final class MainActivity extends Activity {
         u.line(body,u.button(ready?"포켓몬 GO 열기":"접근성 설정 열기",GREEN,WHITE,v->{
             if(ready) launch(); else permissions();
         }),12);
-        String tip=ready?"검색을 비우고 프렌드 목록 맨 위에서 ‘시작’을 누르세요. 실행 중에는 스크롤하지 마세요.":
-                "화면 인식과 터치에 접근성 권한이 필요해요. 게임 자동 조작은 계정 제재로 이어질 수 있어요.";
-        u.line(body,u.text(tip,14,SUB,false),10);
+        Switch overlay=toggle("게임 위에 버튼 표시",s.prefs.getBoolean(GiftService.SHOW_OVERLAY,true));
+        overlay.setOnCheckedChangeListener((button,checked)->{
+            s.prefs.edit().putBoolean(GiftService.SHOW_OVERLAY,checked).apply();
+            position=scroll.getScrollY();render();
+        });
+        u.line(body,overlay,5);
+        String tip=!ready?"화면 인식과 터치에 접근성 권한이 필요해요. 게임 자동 조작은 계정 제재로 이어질 수 있어요.":
+                !overlay.isChecked()?"버튼을 숨겼어요. 다시 표시하려면 위 스위치를 켜세요. 접근성 권한은 유지돼요.":
+                "검색을 비우고 프렌드 목록 맨 위에서 ‘시작’을 누르세요. 실행 중에는 스크롤하지 마세요. 대기 중에는 ×로 버튼을 숨길 수 있어요.";
+        u.line(body,u.text(tip,14,SUB,false),0);
 
         LinearLayout cards=u.column(17,WHITE,20);
         u.line(cards,u.text("실행 설정",17,INK,true),0);
@@ -116,20 +123,26 @@ public final class MainActivity extends Activity {
         });
         u.line(cards,quick,8);
         if(s.quick) {
-            u.line(cards,u.text("열 때는 상자가 움직이면, 보낼 때는 살짝 아래로 내려오면 × 자리를 한 번 눌러요.",13,SUB,false),0);
+            u.line(cards,u.text("열 때는 상자가 움직일 때, 보낼 때는 한 번 튕겼다가 다시 내려올 때 × 자리를 한 번 눌러요.",13,SUB,false),0);
             u.line(cards,entry("닫기 타이밍","열기 +"+s.prefs.getInt("delayOpen",0)+"  ·  보내기 +"
                 +s.prefs.getInt("delayDrop",0)+" ms  〉",v->timing()),3);
         }
         u.line(cards,entry("버튼 등록",s.progress()+"  〉",v->registration()),1);
+        u.line(cards,u.text(s.fitLabel(),13,s.fit.automatic()?GREEN:SUB,true),0);
         u.line(cards,entry("접근성 서비스",ready?"켜짐  〉":"꺼짐  〉",v->permissions()),1);
         u.line(body,cards,20);
         if(s.prefs.contains("last")) {
             LinearLayout log=u.column(17,WHITE,20);
             u.line(log,u.text("최근 실행",16,INK,true),0);
             u.line(log,u.text(s.prefs.getString("last",""),14,SUB,false),8);
+            String timings=s.prefs.getString("timings","");
+            if(!timings.isEmpty())u.line(log,entry("선물별 닫기 기록","보기  〉",v->
+                new AlertDialog.Builder(this).setTitle("열기와 보내기 각 최근 10회")
+                    .setMessage(timings).setPositiveButton("닫기",null).show()),4);
             u.line(body,log,12);
         }
         u.line(body,u.text("시작하기 전에",16,INK,true),23);
+        u.line(body,u.text("이동속도 안내를 감지하면 최대 2분간 기다려요. 안전한 곳에서 안내를 직접 확인하면 게임 화면을 다시 확인하고 이어서 진행해요.",14,SUB,false),8);
         u.line(body,u.text("보낼 때는 목록의 첫 번째 일반 선물을 선택해요. 엽서에 방문 장소가 표시되므로 보관할 엽서는 미리 저장하세요.\n\n‘확인’은 화면 인식만 시험합니다. 실행 중에는 ‘중지’를 누르거나 다른 앱으로 전환하면 멈춰요.",14,SUB,false),8);
         u.line(body,u.button("동작 방식과 데이터 관리",0xffe5eeea,GREEN,v->data()),16);
         u.line(body,u.text("개인용 테스트 버전  ·  게임 계정 로그인 불필요",12,SUB,false),19);
@@ -165,10 +178,12 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("동작 방식과 데이터")
             .setMessage(getString(R.string.disclosure)+"\n\n인터넷 권한은 사용하지 않아요. 실행 중에는 같은 친구가 반복되는지 이름 영역의 모양을 비교하고 종료 시 폐기해요. 전체 스크린샷과 닉네임은 저장하지 않아요.\n\n횟수는 버튼을 누른 뒤 상세 화면으로 돌아온 기준이며 서버에서 확인한 수량과 다를 수 있어요.")
             .setNegativeButton("닫기",null)
-            .setNeutralButton("기록 삭제",(d,w)->{s.prefs.edit().remove("last").apply();render();}).show();
+            .setNeutralButton("기록 삭제",(d,w)->{s.prefs.edit().remove("last").remove("timings").apply();render();}).show();
     }
     private void registration(){
-        StringBuilder t=new StringBuilder("포켓몬 GO에서 ‘등록’을 누르고 해당 화면의 글자나 아이콘을 감싸세요. ‘확인’으로 터치 없이 검사할 수 있어요.\n");
+        StringBuilder t=new StringBuilder(s.fitLabel()+"\n"+(s.missing()==null
+                ?"필수 버튼이 준비됐어요. ‘확인’으로 인식을 시험하고 맞지 않는 항목만 다시 등록하세요."
+                :"포켓몬 GO에서 ‘등록’을 눌러 빠진 버튼을 지정하세요.")+"\n");
         for(Flow.Mark m:Setup.ORDER) {
             t.append("\n").append(s.pins.containsKey(m)?"✓  ":"○  ").append(Setup.label(m));
             if(!s.required(m)) t.append("  (선택)");
@@ -176,8 +191,8 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("버튼 등록   "+s.progress()).setMessage(t.toString())
           .setPositiveButton("닫기",null).setNeutralButton("등록 초기화",(d,w)->
             new AlertDialog.Builder(this).setTitle("등록한 위치를 모두 지울까요?")
-             .setMessage("계속하려면 게임에서 버튼을 다시 등록해야 해요.").setNegativeButton("취소",null)
-             .setPositiveButton("모두 지우기",(a,b)->{s.refs.edit().clear().putBoolean("seed1",true).apply();render();})
+             .setMessage("기본값 복원은 지금 화면 크기에 맞춰 버튼을 다시 불러와요. 모두 지우기를 선택하면 직접 등록해야 해요.").setNegativeButton("취소",null)
+             .setPositiveButton("모두 지우기",(a,b)->{s.refs.edit().clear().putInt("width",s.width).putInt("height",s.height).putBoolean("seed1",true).apply();render();})
              .setNeutralButton("기본값 복원",(a,b)->{s.refs.edit().clear().apply();render();}).show()).show();
     }
     private EditText input(LinearLayout root,String label,int value) {
@@ -206,7 +221,7 @@ public final class MainActivity extends Activity {
     }
     private void timing(){
         LinearLayout form=u.column(20,0,0);
-        u.line(form,u.text("움직임을 감지한 뒤 더 기다릴 시간이에요. 보내기는 상자가 내려오는 순간부터 셉니다.",14,SUB,false),0);
+        u.line(form,u.text("리본 움직임으로 예상한 닫기 시점에서 더 기다릴 시간이에요. 너무 늦으면 닫기를 건너뛰어요.",14,SUB,false),0);
         SeekBar open=delay(form,"열기","delayOpen"),send=delay(form,"보내기","delayDrop");
         new AlertDialog.Builder(this).setTitle("닫기 타이밍").setView(form).setNegativeButton("취소",null)
            .setPositiveButton("저장",(d,w)->{
