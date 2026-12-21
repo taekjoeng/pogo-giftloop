@@ -44,7 +44,8 @@ public final class GiftService extends AccessibilityService {
     private EnumSet<Mark> previous;
     private Hits positions;
     private long[] lastIdentity;
-    private boolean scanning;
+    private boolean scanning,sendScanFromTop;
+    private int lastSentOnlyRows;
     private long lastPage, previousPage;
     private int lastY, lastStock, pages, repeats, attachedCount;
     private int lastBag, lastAckY, lastContinueY;
@@ -299,7 +300,7 @@ public final class GiftService extends AccessibilityService {
         transientNotice=null;
         int token=++generation;
         previous=null;positions=null;names.clear();rowsTried.clear();
-        scanning=false;lastPage=previousPage=0;pages=repeats=attachedCount=0;
+        scanning=sendScanFromTop=false;lastPage=previousPage=0;pages=repeats=attachedCount=lastSentOnlyRows=0;
         sticker=null;lastIdentity=null;pendingSticker=false;fastOpen=fastSend=0;
         actionAt=openMillis=sendMillis=openTap=sendTap=0;
         beforeAction=null;timings=new TimingLog();speedSince=-1;
@@ -391,7 +392,7 @@ public final class GiftService extends AccessibilityService {
                     ? Fingerprint.of(frame,saved.width,saved.height,id.x,id.y,id.w,id.h):null;
                 boolean list=saved.scan && (seen.contains(Mark.HEADER) || seen.contains(Mark.LIST)) &&
                         seen.contains(opening?Mark.LOW:saved.available?Mark.AVAILABLE:Mark.AZ);
-                Candidate candidate=list ? Candidate.choose(frame,saved.width,saved.height,opening,attempted) : null;
+                Candidate.Scan rows=list?Candidate.scan(frame,saved.width,saved.height,opening,attempted):Candidate.Scan.NONE;
                 long page=list?Inbox.page(frame,saved.width,saved.height):0;
                 int stock=seen.contains(Mark.POKEMON) && seen.contains(Mark.CATEGORY) && seen.contains(Mark.DRAWER)
                           ?stickerSlot(frame,saved,hits.actual.get(Mark.POKEMON)):-2;
@@ -416,7 +417,7 @@ public final class GiftService extends AccessibilityService {
                         }
                         if(Flow.plainProfile(seen))timings.profile(observed);
                         beforeAction=ribbon;
-                        process(token,hits,signature,candidate,page,stock,bag,detected);
+                        process(token,hits,signature,rows,page,stock,bag,detected);
                     }
                 });
             } catch(RuntimeException e) {
@@ -430,8 +431,11 @@ public final class GiftService extends AccessibilityService {
         if(tab.fitted)return StickerStock.choose(frame,saved.width,saved.height,tab.y);
         return StickerStock.choose(frame,saved.width,saved.height);
     }
-    private void process(int token,Hits hits,long[] signature,Candidate candidate,long page,int stock,int bag,Notice notice) {
+    private void process(int token,Hits hits,long[] signature,Candidate.Scan rows,long page,int stock,int bag,Notice notice) {
         EnumSet<Mark> seen=hits.seen;
+        Candidate candidate=rows.choice;
+        // Use the real search controls, before resume can add a synthetic LIST mark.
+        int sentOnlyRows=rows.sentOnlyRows(seen,!run.opening() && setup.available,sendScanFromTop);
         int avatarY=candidate==null?0:candidate.y;
         // Remember an auto-disappearing warning, never authorize taps from a stale frame.
         if(run.opening() && run.maySeeNotice() && !scanning) {
@@ -440,11 +444,12 @@ public final class GiftService extends AccessibilityService {
         }
         boolean stable=seen.equals(previous) && hits.samePositions(positions) && Math.abs(lastY-avatarY)<=5 && lastStock==stock &&
                 lastBag==bag && lastAckY==notice.ackY && lastContinueY==notice.continueY &&
-                (page==0 || previousPage==page) && ((signature==null && lastIdentity==null)
+                sentOnlyRows==lastSentOnlyRows && (page==0 || previousPage==page) && ((signature==null && lastIdentity==null)
                 || (signature!=null && lastIdentity!=null && Fingerprint.similar(signature,lastIdentity)));
         positions=hits;
         if(!stable) {
             previous=seen; previousPage=page;lastY=avatarY;lastStock=stock;lastIdentity=signature;
+            lastSentOnlyRows=sentOnlyRows;
             lastBag=bag;lastAckY=notice.ackY;lastContinueY=notice.continueY;
             schedule(token,INTERVAL);return;
         }
@@ -472,6 +477,7 @@ public final class GiftService extends AccessibilityService {
                 rowsTried.add(candidate.mark);updateStatus();
                 tap(token,Math.round(setup.width*.15f),avatarY);return;
             }
+            if(sentOnlyRows>0) {finishRun("더 이상 선물을 보낼 친구가 없어요");return;}
             if(page==lastPage) repeats++;else repeats=0;
             if(repeats<2 && pages<175) {
                 pages++;lastPage=page;updateStatus();
@@ -507,7 +513,7 @@ public final class GiftService extends AccessibilityService {
             pendingSticker=false;
         }
         if(phase!=run.opening()) {
-            names.clear();rowsTried.clear();lastPage=0;pages=repeats=0;
+            names.clear();rowsTried.clear();lastPage=0;pages=repeats=0;sendScanFromTop=false;
             if(setup.scan && overlay!=null && params.y==setup.fit.px(475)){
                 params.y=dragY=setup.fit.px(800);
                 wm.updateViewLayout(overlay,params);
@@ -527,6 +533,8 @@ public final class GiftService extends AccessibilityService {
         if(action==Action.FIRST && !list && !resume) {finishRun("목록 맨 위에서 시작하세요");return;}
         if(setup.scan) {
             if(action==Action.FIRST && (header || list)) {
+                if(sentOnlyRows>0) {finishRun("더 이상 선물을 보낼 친구가 없어요");return;}
+                sendScanFromTop=!run.opening() && setup.available && list && seen.contains(Mark.AVAILABLE);
                 scanning=true;waitSince=SystemClock.uptimeMillis();updateStatus();
                 schedule(token,INTERVAL);return;
             }
@@ -650,7 +658,7 @@ public final class GiftService extends AccessibilityService {
                     }
                     QuickClose.Descent descent=new QuickClose.Descent(sample);
                     ui.postDelayed(()->watchMotion(token,quickAfter,sample,descent,releasedAt),
-                            quickAfter==Mark.SEND?240:420);
+                            quickAfter==Mark.SEND?390:530);
                 }
                 @Override public void onCancelled(GestureDescription event) {
                     if(token==generation) finishRun("터치가 취소됐어요");

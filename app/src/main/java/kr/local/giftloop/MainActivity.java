@@ -127,7 +127,7 @@ public final class MainActivity extends Activity {
         });
         u.line(cards,quick,8);
         if(s.quick) {
-            u.line(cards,u.text("열 때는 상자가 움직일 때, 보낼 때는 한 번 튕겼다가 다시 내려올 때 × 자리를 한 번 눌러요.",13,SUB,false),0);
+            u.line(cards,u.text("포장이 사라지고 상자가 열리기 시작할 때, 보낼 때는 엽서가 내려가 선물이 드러날 때 × 자리를 한 번 눌러요.",13,SUB,false),0);
             u.line(cards,entry("닫기 타이밍","열기 +"+s.prefs.getInt("delayOpen",0)+"  ·  보내기 +"
                 +s.prefs.getInt("delayDrop",0)+" ms  〉",v->timing()),3);
         }
@@ -234,7 +234,7 @@ public final class MainActivity extends Activity {
     }
     private void timing(){
         LinearLayout form=u.column(20,0,0);
-        u.line(form,u.text("리본 움직임으로 예상한 닫기 시점에서 더 기다릴 시간이에요. 너무 늦으면 닫기를 건너뛰어요.",14,SUB,false),0);
+        u.line(form,u.text("포장과 엽서가 움직인 뒤 더 기다릴 시간이에요. 너무 늦으면 닫기를 건너뛰어요.",14,SUB,false),0);
         SeekBar open=delay(form,"열기","delayOpen"),send=delay(form,"보내기","delayDrop");
         new AlertDialog.Builder(this).setTitle("닫기 타이밍").setView(form).setNegativeButton("취소",null)
            .setPositiveButton("저장",(d,w)->{

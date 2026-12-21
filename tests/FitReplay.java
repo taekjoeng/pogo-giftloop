@@ -16,7 +16,8 @@ public final class FitReplay {
         for(int i=1;i<args.length;i++) {
             String[] spec=args[i].split("=");
             File file=new File(spec[0]);
-            BufferedImage b=ImageIO.read(file);
+            BufferedImage b=spec[0].equals("-")?ImageIO.read(System.in):ImageIO.read(file);
+            if(b==null)throw new IOException("No input frame");
             int newWidth=Integer.getInteger("replayWidth",b.getWidth());
             if(newWidth!=b.getWidth()) {
                 int newHeight=Math.round((float)newWidth*b.getHeight()/b.getWidth());
@@ -51,11 +52,15 @@ public final class FitReplay {
                 if(Fingerprint.of(frame,w,h,name.x,name.y,name.w,name.h)==null)
                     throw new AssertionError("missing identity region "+file.getName());
             }
-            if(hits.seen.contains(Mark.HEADER)) {
-                out.append(" rows=").append(Arrays.toString(FriendRows.avatars(frame,w,h)));
+            if(hits.seen.contains(Mark.HEADER) || hits.seen.contains(Mark.LIST)) {
+                int[] avatars=FriendRows.avatars(frame,w,h);
+                out.append(" rows=").append(Arrays.toString(avatars)).append(" arrows=");
+                for(int y:avatars)out.append(FriendRows.alreadySent(frame,w,h,y)?'1':'0');
                 Candidate received=Candidate.choose(frame,w,h,true,Collections.emptyList());
                 out.append(" gifts=").append(Arrays.toString(Inbox.giftCenters(frame,w,h)));
-                Candidate send=Candidate.choose(frame,w,h,false,Collections.emptyList());
+                Candidate.Scan scan=Candidate.scan(frame,w,h,false,Collections.emptyList());
+                Candidate send=scan.choice;
+                out.append(" sentOnlyRows=").append(scan.sentOnlyRows(hits.seen,true,false));
                 out.append(" sendY=").append(send==null?0:send.y);
                 out.append(" firstGiftY=").append(received==null?0:received.y);
             }

@@ -2,7 +2,10 @@ package kr.local.giftloop;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
+import kr.local.giftloop.Flow.Mark;
+import static kr.local.giftloop.Flow.Mark.*;
 
 /** Synthetic friend list at the reference display size. No screenshots required. */
 public final class RowsTest {
@@ -54,10 +57,15 @@ public final class RowsTest {
         return choice;
     }
 
-    private static void scaledRows(int[] ref,int w,int h) {
+    private static int[] scale(int[] ref,int w,int h) {
         int[] frame=new int[w*h];
         for(int y=0;y<h;y++)for(int x=0;x<w;x++)
             frame[y*w+x]=ref[(y*W/w)*W+x*W/w];
+        return frame;
+    }
+
+    private static void scaledRows(int[] ref,int w,int h) {
+        int[] frame=scale(ref,w,h);
         List<long[]> seen=new ArrayList<>();
         Candidate first=Candidate.choose(frame,w,h,true,seen);
         check(first!=null && Math.abs(first.y-743*w/W)<=3,w+" scaled gift");
@@ -69,8 +77,76 @@ public final class RowsTest {
         check(next!=null && next.y==second.y,w+" scaled duplicate");
     }
 
+    private static void availableTail(int[] a) {
+        EnumSet<Mark> top=EnumSet.of(LIST,HEADER,AVAILABLE);
+        EnumSet<Mark> scrolled=EnumSet.of(HEADER,AVAILABLE);
+        List<long[]> tried=new ArrayList<>();
+        Arrays.fill(a,WHITE);
+        check(Candidate.scan(a,W,H,false,tried).sentOnlyRows(top,true,false)==0,"blank list");
+        divider(a,594);
+        badge(a,743,true);
+        check(Candidate.scan(a,W,H,false,tried).sentOnlyRows(top,true,false)==0,"one isolated badge");
+        divider(a,1629);
+        badge(a,1433,true);
+        badge(a,1778,true);
+        check(Candidate.scan(a,W,H,false,tried).sentOnlyRows(top,true,false)==0,"missing middle row");
+
+        for(int y=594;y<H;y+=345)divider(a,y);
+        badge(a,2123,true);
+        badge(a,1088,false);
+        Candidate.Scan unreadable=Candidate.scan(a,W,H,false,tried);
+        check(unreadable.choice==null && unreadable.sentOnlyRows(top,true,false)==0,
+                "unreadable row and a plain gray circle do not confirm a send");
+        name(a,1088,1);
+        Candidate.Scan mixed=Candidate.scan(a,W,H,false,tried);
+        check(mixed.choice!=null && mixed.choice.y==1088 && mixed.sentOnlyRows(top,true,false)==0,
+                "first sent badge must not hide an eligible friend below it");
+        tried.add(mixed.choice.mark);
+        Candidate.Scan attempted=Candidate.scan(a,W,H,false,tried);
+        check(attempted.choice==null && attempted.sentOnlyRows(top,true,true)==0,
+                "attempted does not mean sent");
+
+        // Returning from a send can change only the badge, not the page fingerprint.
+        long page=Inbox.page(a,W,H);
+        badge(a,1088,true);
+        check(page==Inbox.page(a,W,H),"page key must ignore sent badges");
+        Candidate.Scan done=Candidate.scan(a,W,H,false,tried);
+        check(done.choice==null && done.sentOnlyRows(top,true,false)==5,"all sent on initial list");
+        check(done.sentOnlyRows(EnumSet.of(LIST,AVAILABLE),true,true)==5,"all sent on return");
+        check(done.sentOnlyRows(top,false,true)==0,"available-first disabled");
+        check(done.sentOnlyRows(EnumSet.of(LIST,AZ),true,true)==0,"name order");
+        check(done.sentOnlyRows(EnumSet.of(LIST,LOW),true,true)==0,"friendship order");
+        check(done.sentOnlyRows(EnumSet.of(AVAILABLE),true,true)==0,"sort alone is not a list");
+        for(Mark conflict:new Mark[]{AZ,LOW,BY_AVAILABLE,BY_NAME,BY_LEVEL,PROFILE,OPEN,FULL}) {
+            EnumSet<Mark> overlap=top.clone();
+            overlap.add(conflict);
+            check(done.sentOnlyRows(overlap,true,true)==0,"ambiguous list "+conflict);
+        }
+        for(int[] size:new int[][]{{720,1280,4},{1080,2340,5},{1440,3120,5}}) {
+            int w=size[0],h=size[1];
+            Candidate.Scan resized=Candidate.scan(scale(a,w,h),w,h,false,tried);
+            check(resized.sentOnlyRows(top,true,false)==size[2],w+"x"+h+" visible sent rows");
+        }
+        name(a,743,0);
+        gift(a,743);
+        Candidate.Scan opening=Candidate.scan(a,W,H,true,tried);
+        check(opening.choice!=null && opening.choice.y==743 && opening.sentOnlyRows(top,true,true)==0,
+                "sent friends can still have gifts to open");
+
+        Arrays.fill(a,WHITE);
+        divider(a,656);
+        badge(a,460,true);
+        badge(a,805,true);
+        Candidate.Scan tail=Candidate.scan(a,W,H,false,tried);
+        check(tail.sentOnlyRows(scrolled,true,false)==0,"started mid-list");
+        check(tail.sentOnlyRows(scrolled,true,true)==2,"scrolled from verified top");
+        check(tail.sentOnlyRows(top,true,false)==0,"synthetic LIST cannot prove top row position");
+        check(tail.sentOnlyRows(top,true,true)==0,"stale search controls on scrolled page");
+    }
+
     public static void main(String[] args) {
         int[] a = new int[W * H];
+        availableTail(a);
         List<long[]> seen = new ArrayList<>();
         Arrays.fill(a, WHITE);
         check(FriendRows.avatars(a, W, H).length == 0, "blank frame");
