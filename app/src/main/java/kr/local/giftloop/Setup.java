@@ -39,12 +39,7 @@ final class Setup {
                 ?legacy:context.getSharedPreferences("targets_"+width+"x"+height,Context.MODE_PRIVATE);
         if("482,738,25,24,".equals(refs.getString("FIRST","")) && width==1080)
             refs.edit().putString("FIRST","162,743,25,24,").apply();
-        Properties defaults=new Properties();
-        if(!refs.getBoolean("seed1",false)) {
-            try(InputStream data=context.getAssets().open("buttons.txt")) {
-                defaults.load(data);
-            } catch(IOException|IllegalArgumentException missing) {defaults.clear();}
-        }
+        Properties defaults=refs.getBoolean("seed1",false)?new Properties():defaults(context);
         fit.load(defaults,refs.getAll(),ORDER);
         pins=fit.pins;
         visits=prefs.getInt("visits",VISITS);
@@ -57,6 +52,36 @@ final class Setup {
         stickers=prefs.getBoolean("stickers",false);
         scan=pins.containsKey(HEADER) && fit.phone;
         quick=prefs.getBoolean("quick",true);
+    }
+    private static Properties defaults(Context context) {
+        Properties defaults=new Properties();
+        try(InputStream data=context.getAssets().open("buttons.txt")) {
+            defaults.load(data);
+        } catch(IOException|IllegalArgumentException missing) {defaults.clear();}
+        return defaults;
+    }
+    String calibrate(Context context) {
+        if(!fit.phone)return "이 화면 비율에서는 직접 등록이 필요해요.";
+        Properties base=defaults(context);
+        if(base.isEmpty())return "기본 버튼 정보를 불러올 수 없어요.";
+        java.util.EnumSet<Mark> restored=fit.missingDefaults(base,ORDER);
+        if(!restored.isEmpty()) {
+            SharedPreferences.Editor edit=refs.edit().remove("seed1");
+            for(Mark m:restored)edit.remove(m.name());
+            edit.apply();
+        }
+        Setup fresh=new Setup(context);
+        Mark missing=fresh.missing();
+        return width+" × "+height+" 보정 완료\n"+(missing==null?"필수 버튼 "+fresh.progress():"등록 필요 · "+label(missing))
+                +"  ·  "+fresh.noticeSummary()+(restored.isEmpty()?"":"\n기본 버튼 "+restored.size()+"개를 복원했어요.");
+    }
+    String noticeSummary() {
+        return fit.phone?"안내 "+fit.noticeCount()+"개 자동 인식":"안내 직접 등록";
+    }
+    String registrationLabel(Mark m) {
+        if(fit.autoNotice(m))return label(m)+(pins.containsKey(m)?"  ·  직접 등록 + 자동 인식":"  ·  자동 인식");
+        if(m==GIFT && !pins.containsKey(m))return label(m)+"  ·  필요 시 등록";
+        return (pins.containsKey(m)?"✓  ":"○  ")+label(m)+(required(m)?"":"  ·  선택");
     }
     String fitLabel() {
         String mode=fit.automatic()?"자동 보정":pins.isEmpty()?"직접 등록 필요":fit.reference()?"기본 해상도":"직접 등록";

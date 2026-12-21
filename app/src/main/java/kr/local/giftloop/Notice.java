@@ -92,43 +92,63 @@ final class Notice {
     }
     // The UI scales with width. Scan the actual frame, preserving small glyphs
     // and reporting native Y coordinates even when the aspect ratio changes.
-    private static boolean valid(int[] a,int w,int h){
-        return a!=null && w>=720 && w<=1800 && h*9L>=w*16L && h*9L<=w*21L && a.length>=w*h;
-    }
     private static int px(int n,int w){return (n*w+540)/1080;}
-    private static int inset(int mode,int w){
-        return px(mode==3?320:mode==2?40:125,w);
+
+    // Cache geometry only. No pixels, recognized text or tap position survives a frame.
+    private static volatile Layout lastLayout;
+    static Layout layout(int w,int h){
+        if(w<720 || w>1800 || h*9L<w*16L || h*9L>w*21L)return null;
+        Layout cached=lastLayout;
+        if(cached==null || cached.w!=w || cached.h!=h)lastLayout=cached=new Layout(w,h);
+        return cached;
+    }
+    static final class Layout {
+        final int w,h,startY,endY,gap,buttonTop,buttonBottom,crossTop,crossBottom;
+        final int rimMin,rimMax,fieldOffset;
+        final int[] columns=new int[96], diagonal=new int[5],insets;
+        private Layout(int w,int h) {
+            this.w=w;this.h=h;
+            startY=px(50,w);endY=h-px(120,w);gap=px(3,w);
+            buttonTop=h/2-px(500,w);buttonBottom=h-px(280,w);
+            crossTop=h/2-px(50,w);crossBottom=h-px(130,w);
+            rimMin=px(45,w);rimMax=px(50,w);fieldOffset=px(24,w);
+            insets=new int[]{0,px(125,w),px(40,w),px(320,w)};
+            for(int i=0;i<columns.length;i++)columns[i]=px(156+i*8,w);
+            for(int i=0;i<diagonal.length;i++)diagonal[i]=px(5+2*i,w);
+        }
     }
     // Distinguish white alert panels, red banners and green action buttons.
-    private static int band(int[] a,int w,int y){
+    private static int band(int[] a,Layout layout,int y){
         int light=0,red=0,green=0;
-        for(int x=156;x<924;x+=8) {
-            int p=a[y*w+px(x,w)],r=p>>16&255,g=p>>8&255,b=p&255;
+        int row=y*layout.w;
+        for(int i=0;i<layout.columns.length;i++) {
+            int p=a[row+layout.columns[i]],r=p>>16&255,g=p>>8&255,b=p&255;
             if(r>210 && g>215 && b>210)light++;
             if(r>170 && r-g>48 && r-b>20)red++;
-            if(x>319 && x<761 && r<181 && g>162 && g-r>38 && g-b>10)green++;
+            if(i>=21 && i<=75 && r<181 && g>162 && g-r>38 && g-b>10)green++;
         }
         return light>=53?1:red>=50?2:green>=30?3:0;
     }
     static boolean banner(int[] a,int w,int h){
-        if(!valid(a,w,h))return false;
-        for(int y=50;y<480;y+=15)if(band(a,w,px(y,w))==2 && band(a,w,px(y+30,w))==2)return true;
+        Layout grid=layout(w,h);
+        if(grid==null || a==null || a.length<w*h)return false;
+        for(int y=50;y<480;y+=15)if(band(a,grid,px(y,w))==2 && band(a,grid,px(y+30,w))==2)return true;
         return false;
     }
     // Accept only the game's centered circular close control: both diagonals,
     // four plain quadrants and the contrasting narrow rim must be present.
-    private static boolean cross(int[] a,int w,int y,boolean dark){
+    private static boolean cross(int[] a,Layout grid,int y,boolean dark){
+        int w=grid.w;
         int diagonal=0,field=0,rim=0;
         int center=y*w+w/2;
         for(int side=-1;side<=1;side+=2)for(int dir=-1;dir<=1;dir+=2){
-            for(int i=5;i<=13;i+=2){
-                int offset=px(i,w);
+            for(int offset:grid.diagonal){
                 int diag=a[center+side*offset*w+dir*offset];
-                int bg=a[center+side*offset*w+dir*px(24,w)];
+                int bg=a[center+side*offset*w+dir*grid.fieldOffset];
                 if(stroke(diag,dark))diagonal++;
                 if(base(bg,dark))field++;
             }
-            for(int i=px(45,w);i<=px(50,w);i++){
+            for(int i=grid.rimMin;i<=grid.rimMax;i++){
                 int p=a[center+side*i*(dir==1?1:w)];
                 if(stroke(p,dark)){rim++;break;}
             }
@@ -144,13 +164,14 @@ final class Notice {
         return dark?g>178 && b>158 && r<165:r<139 && g<201 && g>103 && b>115 && b-r>40;
     }
     Notice read(int[] a,int w,int h){
-        if(!valid(a,w,h))return NONE;
-        int startY=px(50,w),endY=h-px(120,w),gap=px(3,w);
+        Layout grid=layout(w,h);
+        if(grid==null || a==null || a.length<w*h)return NONE;
+        int startY=grid.startY,endY=grid.endY,gap=grid.gap;
         int[] modes=new int[h];
         for(int y=startY;y<endY;y++) {
-            int mode=band(a,w,y);
+            int mode=band(a,grid,y);
             if(mode==0)continue;
-            int left=inset(mode,w);
+            int left=grid.insets[mode];
             int n=0;
             for(int x=left;x<w-left;x+=2) if(ink(a[y*w+x],mode,w))n++;
             if(n>=2 && n<(w-2*left)*.32)modes[y]=mode;
@@ -174,7 +195,7 @@ final class Notice {
             top=bottom;
             int size=bottom-y0+1;
             if(size<px(20,w) || size>px(79,w))continue;
-            int left=inset(mode,w);
+            int left=grid.insets[mode];
             Arrays.fill(cols,false);
             for(int y=y0;y<=bottom;y++)for(int x=left;x<w-left;x++)
                 if(ink(a[y*w+x],mode,w))cols[x]=true;
@@ -205,7 +226,7 @@ final class Notice {
             String s=line.toString();
             int y=(y0+bottom)/2;
             if(s.length()<2)continue;
-            if(mode!=2 && Math.abs(first+last-w)<px(48,w) && y>h/2-px(500,w) && y<h-px(280,w)
+            if(mode!=2 && Math.abs(first+last-w)<px(48,w) && y>grid.buttonTop && y<grid.buttonBottom
                     && kind!=null && y>lastMessage+px(28,w)){
                 if(s.equals("취소") || s.equals("닫기"))ack=y;
                 if(mode==3 && (s.equals("확인") || s.equals("OK")))ok=y;
@@ -221,8 +242,8 @@ final class Notice {
         if(kind==null)return NONE;
         if(!modal || kind==Mark.EMPTY)return new Notice(kind,0,0);
         if(ack==0 && kind==Mark.DAILY)ack=ok;
-        if(ack==0)for(int y=Math.max(h/2-px(50,w),lastMessage+px(100,w));y<=h-px(130,w);y++){
-            if(cross(a,w,y,true) || cross(a,w,y,false)){ack=y;break;}
+        if(ack==0)for(int y=Math.max(grid.crossTop,lastMessage+px(100,w));y<=grid.crossBottom;y++){
+            if(cross(a,grid,y,true) || cross(a,grid,y,false)){ack=y;break;}
         }
         return new Notice(kind,ack,kind==Mark.FULL?allow:0);
     }

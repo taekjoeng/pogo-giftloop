@@ -26,6 +26,13 @@ public final class ScreenFitTest {
     private static void phone(int w,int h) {
         ScreenFit fit=setup(w,h,Collections.emptyMap());
         String size=w+"x"+h;
+        check(fit.noticeCount()==5,size+" automatic notices");
+        for(Mark m:Mark.values()) {
+            boolean live=EnumSet.of(LIMIT,FULL,ACK,CONTINUE_FULL,EMPTY).contains(m);
+            check(fit.autoNotice(m)==live,size+" wrong registration status "+m);
+            if(live)check(!fit.pins.containsKey(m) && fit.target(new Hits(),m)==null,
+                    size+" calculated area must not create a tap "+m);
+        }
         check(fit.pins.size()==25 && fit.automatic(),size+" no manual setup");
         check(fit.pins.get(LIST).y==fit.px(402),size+" search");
         check(fit.pins.get(CLOSE).y==h-fit.px(141),size+" close");
@@ -65,8 +72,18 @@ public final class ScreenFitTest {
             check(nativeFit.pins.get(m).pack().equals(defaults.getProperty(m.name())),m+" changed");
         for(int[] wh:new int[][]{{720,1280},{720,1560},{720,1600},{1080,2340},
                 {1080,2520},{1200,2640},{1440,3120},{1800,4000}})phone(wh[0],wh[1]);
-        for(int[] wh:new int[][]{{1080,1440},{2340,1080},{720,1950},{480,800}})
-            check(setup(wh[0],wh[1],Collections.emptyMap()).pins.isEmpty(),"unsupported layout");
+        for(int[] wh:new int[][]{{1080,1440},{2340,1080},{720,1950},{480,800}}) {
+            ScreenFit unsupported=setup(wh[0],wh[1],Collections.emptyMap());
+            check(unsupported.pins.isEmpty() && unsupported.noticeCount()==0 &&
+                    unsupported.missingDefaults(defaults,Mark.values()).isEmpty(),"unsupported layout");
+        }
+        Notice.Layout reference=Notice.layout(1080,2400);
+        check(reference!=null && Notice.layout(1080,2400)==reference,"reusable alert geometry");
+        Notice.Layout shorter=Notice.layout(1080,2340);
+        check(shorter!=reference && shorter.buttonTop==reference.buttonTop-30 &&
+                shorter.crossBottom==reference.crossBottom-60 && shorter.rimMax==reference.rimMax,"anchors");
+        Notice.Layout scaled=Notice.layout(720,1600);
+        check(scaled.rimMin==30 && scaled.buttonTop==467 && scaled.crossBottom==1513,"scaled geometry");
         Map<String,String> manual=new HashMap<>();
         manual.put("CLOSE","555,2166,25,25,");
         manual.put("LOW","");
@@ -74,6 +91,20 @@ public final class ScreenFitTest {
         check(!fit.pins.containsKey(LOW),"explicit removal");
         check(fit.pins.get(CLOSE).y==2166 && !fit.pins.get(CLOSE).fitted,"preserve native override");
         check(fit.pins.get(DISMISS).y==2199,"other defaults still fit");
+        manual.put("STICKER","bad");
+        manual.put("CATEGORY","");
+        fit=setup(1080,2340,manual);
+        EnumSet<Mark> repair=fit.missingDefaults(defaults,Mark.values());
+        check(repair.equals(EnumSet.of(LOW,STICKER,CATEGORY)),"restore only missing defaults");
+        for(Mark m:repair)manual.remove(m.name());
+        ScreenFit repaired=setup(1080,2340,manual);
+        check(repaired.pins.get(CLOSE).y==2166 && !repaired.pins.get(CLOSE).fitted,
+                "one-tap calibration preserves manual controls");
+        check(repaired.pins.get(STICKER).fitted && repaired.pins.get(CATEGORY).fitted &&
+                repaired.missingDefaults(defaults,Mark.values()).isEmpty(),"idempotent repair");
+        ScreenFit legacy=new ScreenFit(1080,2400);
+        legacy.load(new Properties(),manual,Mark.values());
+        check(legacy.missingDefaults(defaults,Mark.values()).size()==24,"restore a cleared profile");
         System.out.println("ScreenFitTest OK");
     }
 }

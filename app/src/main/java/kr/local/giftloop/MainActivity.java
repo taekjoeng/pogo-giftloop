@@ -90,7 +90,11 @@ public final class MainActivity extends Activity {
         u.line(body,u.text(tip,14,SUB,false),0);
 
         LinearLayout cards=u.column(17,WHITE,20);
-        u.line(cards,u.text("실행 설정",17,INK,true),0);
+        LinearLayout settingsTitle=u.row();
+        u.item(settingsTitle,u.text("실행 설정",17,INK,true),0,1);
+        if(s.fit.phone)u.item(settingsTitle,u.button("한 번에 보정",MINT,GREEN,v->calibrate()),6,0);
+        u.line(cards,settingsTitle,0);
+        if(s.fit.phone)u.line(cards,u.text(s.width+" × "+s.height+"  ·  "+s.noticeSummary(),13,SUB,false),6);
         u.line(cards,entry("처리 수량",s.daily&&s.allStock?"자동  〉":s.daily||s.allStock?"일부 자동  〉":"직접 지정  〉",v->limits()),9);
         if(s.pins.containsKey(Flow.Mark.AVAILABLE) && s.pins.containsKey(Flow.Mark.BY_AVAILABLE)) {
             u.line(cards,entry("보내는 순서",s.available?"보낼 수 있음  〉":"이름순  〉",v->{
@@ -127,7 +131,7 @@ public final class MainActivity extends Activity {
             u.line(cards,entry("닫기 타이밍","열기 +"+s.prefs.getInt("delayOpen",0)+"  ·  보내기 +"
                 +s.prefs.getInt("delayDrop",0)+" ms  〉",v->timing()),3);
         }
-        u.line(cards,entry("버튼 등록",s.progress()+"  〉",v->registration()),1);
+        u.line(cards,entry("버튼 등록",s.progress()+"  〉",v->registration(null)),1);
         u.line(cards,u.text(s.fitLabel(),13,s.fit.automatic()?GREEN:SUB,true),0);
         u.line(cards,entry("접근성 서비스",ready?"켜짐  〉":"꺼짐  〉",v->permissions()),1);
         u.line(body,cards,20);
@@ -180,15 +184,24 @@ public final class MainActivity extends Activity {
             .setNegativeButton("닫기",null)
             .setNeutralButton("기록 삭제",(d,w)->{s.prefs.edit().remove("last").remove("timings").apply();render();}).show();
     }
-    private void registration(){
-        StringBuilder t=new StringBuilder(s.fitLabel()+"\n"+(s.missing()==null
-                ?"필수 버튼이 준비됐어요. ‘확인’으로 인식을 시험하고 맞지 않는 항목만 다시 등록하세요."
-                :"포켓몬 GO에서 ‘등록’을 눌러 빠진 버튼을 지정하세요.")+"\n");
-        for(Flow.Mark m:Setup.ORDER) {
-            t.append("\n").append(s.pins.containsKey(m)?"✓  ":"○  ").append(Setup.label(m));
-            if(!s.required(m)) t.append("  (선택)");
+    private void calibrate(){
+        position=scroll.getScrollY();
+        String result=s.calibrate(this);
+        render();registration(result);
+    }
+    private void registration(String result){
+        StringBuilder t=new StringBuilder(result==null?s.fitLabel()+"  ·  "+s.noticeSummary():result);
+        if(s.fit.phone) {
+            t.append("\n안내창이 뜨면 문구와 버튼 위치를 찾아요. 아래 5개는 따로 등록할 필요가 없어요.\n");
+            for(Flow.Mark m:Setup.ORDER)if(s.fit.autoNotice(m))t.append("\n").append(s.registrationLabel(m));
         }
-        new AlertDialog.Builder(this).setTitle("버튼 등록   "+s.progress()).setMessage(t.toString())
+        t.append("\n\n").append(s.missing()==null
+                ?"필수 버튼이 준비됐어요. 게임에서 ‘확인’으로 인식을 시험해 보세요."
+                :"포켓몬 GO에서 ‘등록’을 눌러 빠진 버튼을 지정하세요.").append("\n");
+        for(Flow.Mark m:Setup.ORDER)if(!s.fit.autoNotice(m))t.append("\n").append(s.registrationLabel(m));
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("버튼 등록   "+s.progress()).setMessage(t.toString());
+        if(result==null && s.fit.phone)dialog.setNegativeButton("한 번에 보정",(d,w)->calibrate());
+        dialog
           .setPositiveButton("닫기",null).setNeutralButton("등록 초기화",(d,w)->
             new AlertDialog.Builder(this).setTitle("등록한 위치를 모두 지울까요?")
              .setMessage("기본값 복원은 지금 화면 크기에 맞춰 버튼을 다시 불러와요. 모두 지우기를 선택하면 직접 등록해야 해요.").setNegativeButton("취소",null)

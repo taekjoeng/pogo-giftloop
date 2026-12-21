@@ -218,20 +218,23 @@ public final class GiftService extends AccessibilityService {
         u.item(title,u.text("버튼 등록   "+setup.progress(),19,INK,true),0,1);
         title.addView(control("닫기",MINT,GREEN,v->toolbar()));
         u.line(l,title,0);
-        u.line(l,u.text(setup.fitLabel()+"\n이미 표시된 항목은 등록하지 않아도 돼요. 잘못 잡힌 위치만 다시 지정하세요.",14,SUB,false),9);
+        u.line(l,u.text(setup.fitLabel()+"  ·  "+setup.noticeSummary(),14,SUB,false),9);
+        if(setup.fit.phone)u.line(l,u.button("한 번에 보정",GREEN,WHITE,v->{
+            String result=setup.calibrate(this);library();note(result);
+        }),9);
         ScrollView sc=new ScrollView(this);
         LinearLayout items=u.column(0,0,0);sc.addView(items);
         for(Mark m:Setup.ORDER) {
-            String label=(setup.pins.containsKey(m)?"✓   ":"○   ")+Setup.label(m)+(setup.required(m)?"":"  ·  선택");
-            TextView b=u.button(label,WHITE,setup.pins.containsKey(m)?GREEN:INK,v->preview(m));
+            boolean prepared=setup.pins.containsKey(m) || setup.fit.autoNotice(m);
+            TextView b=u.button(setup.registrationLabel(m),WHITE,prepared?GREEN:INK,v->preview(m));
             b.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
-            b.setOnLongClickListener(v->{
+            if(setup.pins.containsKey(m))b.setOnLongClickListener(v->{
                 setup.refs.edit().putString(m.name(),"").apply();library();return true;
             });
             u.line(items,b,7);
         }
         l.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-        u.line(l,u.text("등록된 항목을 길게 누르면 해당 위치만 지워져요.",12,SUB,false),8);
+        u.line(l,u.text("자동 인식 항목은 따로 등록할 필요가 없어요. 등록한 위치는 길게 눌러 지울 수 있어요.",12,SUB,false),8);
         mount(l,true);
     }
     private void note(String text) {Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
@@ -365,9 +368,8 @@ public final class GiftService extends AccessibilityService {
                 Hits hits=saved.fit.recognize(frame);
                 EnumSet<Mark> seen=hits.seen;
                 Pin title=hits.actual.get(Mark.BAG);
-                int bag=title==null || !saved.scan?-2:title.fitted
-                        ?GiftStock.inspect(frame,saved.width,saved.height,title.y)
-                        :GiftStock.inspect(frame,saved.width,saved.height);
+                int bag=title==null || !saved.fit.phone?-2:
+                        GiftStock.inspect(frame,saved.width,saved.height,title.y);
                 if(bag==0) seen.add(Mark.EMPTY);
                 Notice notice=Notice.NONE;
                 if(lookForNotice && saved.fit.phone &&

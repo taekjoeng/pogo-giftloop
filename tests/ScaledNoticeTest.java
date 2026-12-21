@@ -58,6 +58,18 @@ public final class ScaledNoticeTest {
         g.dispose();
     }
 
+    private static void circle(int[] frame, int w, int centerY, float unit, boolean cross) {
+        int radius = Math.round(60 * unit);
+        for (int dy = -radius; dy <= radius; dy++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                double r = Math.hypot(dx, dy) / unit;
+                if (r > 59) continue;
+                boolean stroke = cross && r < 21 && Math.abs(Math.abs(dx) - Math.abs(dy)) < 3 * unit;
+                frame[(centerY + dy) * w + w / 2 + dx] = stroke || Math.abs(r - 48) < 2 ? 0xff63e0c3 : 0xff1c8594;
+            }
+        }
+    }
+
     private static void verify(int w, int h) {
         float unit = w / 1080f;
         String resolution = w + "x" + h;
@@ -83,32 +95,52 @@ public final class ScaledNoticeTest {
         g.setColor(GREEN);
         g.fillRect(w / 5, action - Math.round(60 * unit), w * 3 / 5, Math.round(120 * unit));
         write(g, cx, action, size, Color.WHITE, "확인");
-        check(detector.read(frame, w, h).continueY == 0, resolution + " generic confirmation treated as open");
+        g.setColor(Color.WHITE);
+        g.fillRect(w / 5, cancel - size, w * 3 / 5, 2 * size);
+        Notice generic = detector.read(frame, w, h);
+        check(generic.kind == Mark.FULL && generic.continueY == 0 && generic.ackY == 0,
+                resolution + " generic confirmation treated as a target");
 
         g.setColor(Color.WHITE);
         g.fillRect(w / 20, cy - Math.round(440 * unit), w * 9 / 10, Math.round(950 * unit));
         write(g, cx, cy - Math.round(210 * unit), size, INK, "오늘 열 수 있는 선물의");
         write(g, cx, cy - Math.round(144 * unit), size, INK, "최대 수량에 도달했습니다.");
         int close = h - Math.round(180 * unit);
-        int radius = Math.round(60 * unit);
-        for (int dy = -radius; dy <= radius; dy++) {
-            for (int dx = -radius; dx <= radius; dx++) {
-                double r = Math.hypot(dx, dy) / unit;
-                if (r <= 59) frame[(close + dy) * w + cx + dx] = Math.abs(r - 48) < 2 ? 0xff63e0c3 : 0xff1c8594;
-            }
-        }
+        circle(frame, w, close, unit, false);
         Notice daily = detector.read(frame, w, h);
         check(daily.kind == Mark.DAILY, resolution + " expected daily, got " + daily.kind);
         check(daily.ackY == 0 && daily.continueY == 0, resolution + " plain circle clickable");
-        for (int dy = -radius; dy <= radius; dy++) {
-            for (int dx = -radius; dx <= radius; dx++) {
-                if (Math.hypot(dx, dy) < 21 * unit && Math.abs(Math.abs(dx) - Math.abs(dy)) < 3 * unit)
-                    frame[(close + dy) * w + cx + dx] = 0xff63e0c3;
-            }
-        }
+        circle(frame, w, close, unit, true);
         daily = detector.read(frame, w, h);
         check(Math.abs(daily.ackY - close) <= Math.round(4 * unit) && daily.continueY == 0,
                 resolution + " wrong cross Y " + daily.ackY);
+
+        // Reuse the detector but move the dialog and its close button independently.
+        int movedAction = action - Math.round(140 * unit), movedClose = cy + Math.round(490 * unit);
+        g.setColor(INK);
+        g.fillRect(0, 0, w, h);
+        g.setColor(Color.WHITE);
+        g.fillRect(w / 20, cy - Math.round(580 * unit), w * 9 / 10, Math.round(950 * unit));
+        write(g, cx, cy - Math.round(350 * unit), size, INK, "도구 가방이 가득 찼습니다.");
+        g.setColor(GREEN);
+        g.fillRect(w / 5, movedAction - Math.round(60 * unit), w * 3 / 5, Math.round(120 * unit));
+        write(g, cx, movedAction, size, Color.WHITE, "열기");
+        circle(frame, w, movedClose, unit, true);
+        Notice moved = detector.read(frame, w, h);
+        check(moved.kind == Mark.FULL && Math.abs(moved.continueY - movedAction) <= size / 3,
+                resolution + " stale open position");
+        check(Math.abs(moved.ackY - movedClose) <= Math.round(4 * unit), resolution + " stale close position");
+
+        // A matching button or cross alone cannot make unrelated text actionable.
+        for (String text : new String[]{"보낼 선물이 없습니다.", "오늘 선물을 받았습니다."}) {
+            g.setColor(Color.WHITE);
+            g.fillRect(w / 20, cy - Math.round(580 * unit), w * 9 / 10, Math.round(580 * unit));
+            write(g, cx, cy - Math.round(120 * unit), size, INK, text);
+            Notice result = detector.read(frame, w, h);
+            check(result.kind == (text.startsWith("보낼") ? Mark.EMPTY : null),
+                    resolution + " " + text + " got " + result.kind);
+            check(result.ackY == 0 && result.continueY == 0, resolution + " stale target on " + text);
+        }
 
         g.setColor(INK);
         g.fillRect(0, 0, w, h);
@@ -137,8 +169,9 @@ public final class ScaledNoticeTest {
             return;
         }
         train();
-        for (int[] dim : new int[][]{{720, 1280}, {720, 1600}, {1080, 2340}, {1080, 2520},
+        for (int[] dim : new int[][]{{1080, 2400}, {720, 1280}, {720, 1600}, {1080, 2340}, {1080, 2520},
                 {1152, 2400}, {1200, 2640}, {1290, 2796}, {1440, 3120}, {1800, 4000}}) verify(dim[0], dim[1]);
+        verify(1080, 2400); // Return to a previously tested resolution without retraining.
         System.out.println("ScaledNoticeTest OK (" + checks + " checks)");
     }
 }

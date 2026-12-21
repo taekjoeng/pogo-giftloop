@@ -9,13 +9,27 @@ import static kr.local.giftloop.Flow.Mark.*;
 
 /** The game scales controls by display width. Top and bottom panels move independently. */
 final class ScreenFit {
+    private static final EnumSet<Mark> NOTICES=EnumSet.of(LIMIT,FULL,ACK,CONTINUE_FULL,EMPTY);
     final int width,height;
     final EnumMap<Mark,Pin> pins=new EnumMap<>(Mark.class);
     final boolean phone;
 
     ScreenFit(int w,int h) {
         width=w;height=h;
-        phone=w>=720 && w<=1800 && 9*h>=16*w && 9*h<=21*w;
+        phone=Notice.layout(w,h)!=null;
+    }
+    boolean autoNotice(Mark m) {return phone && NOTICES.contains(m);}
+    int noticeCount() {return phone?NOTICES.size():0;}
+
+    // Recompute only missing defaults on explicit request. Never flatten a projected
+    // image into a manual pin: it still needs the source scale for image matching.
+    EnumSet<Mark> missingDefaults(Properties defaults,Mark[] keys) {
+        ScreenFit base=new ScreenFit(width,height);
+        base.load(defaults,java.util.Collections.emptyMap(),keys);
+        EnumSet<Mark> restore=EnumSet.noneOf(Mark.class);
+        restore.addAll(base.pins.keySet());
+        restore.removeAll(pins.keySet());
+        return restore;
     }
     int px(int n) {return (n*width+540)/1080;}
     int fromBottom(int distance) {return height-px(distance);}
